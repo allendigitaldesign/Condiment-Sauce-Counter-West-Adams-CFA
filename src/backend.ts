@@ -49,6 +49,16 @@ const failure = (message: string, retry = true): Failure => ({ failed: true, ret
 
 const SHEET_URL = import.meta.env.VITE_SHEET_URL?.trim() ?? '';
 
+/**
+ * How long to wait for the Sheet before giving up on a request. A request can
+ * go unanswered forever (wifi that drops at just the wrong moment), and with
+ * only one batch in flight at a time, waiting on it would hold back every tap
+ * behind it until the app was reloaded. Longer than the 25 s the script itself
+ * may wait for its lock, so a busy Sheet isn't mistaken for a dead connection.
+ * Giving up is safe either way: the batch is sent again with the same opId.
+ */
+const GIVE_UP_AFTER_MS = 30000;
+
 type Reply = {
   ok: boolean;
   error?: string;
@@ -64,22 +74,34 @@ type Reply = {
  * HTML, not JSON — which is why a reply that won't parse gets its own message.
  */
 async function ask(init?: RequestInit, query = ''): Promise<DayCounts | Failure> {
-  let response: Response;
-  try {
-    response = await fetch(SHEET_URL + query, { redirect: 'follow', ...init });
-  } catch {
-    return failure('No connection to the Google Sheet.');
-  }
-
-  if (!response.ok) return failure(`The Google Sheet answered ${response.status}.`);
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), GIVE_UP_AFTER_MS);
 
   let reply: Reply;
   try {
-    reply = (await response.json()) as Reply;
-  } catch {
-    return failure(
-      "The Google Sheet didn't answer properly — check its web app is shared with “Anyone”.",
-    );
+    let response: Response;
+    try {
+      response = await fetch(SHEET_URL + query, {
+        redirect: 'follow',
+        ...init,
+        signal: controller.signal,
+      });
+    } catch {
+      return failure('No connection to the Google Sheet.');
+    }
+
+    if (!response.ok) return failure(`The Google Sheet answered ${response.status}.`);
+
+    try {
+      reply = (await response.json()) as Reply;
+    } catch {
+      return failure(
+        "The Google Sheet didn't answer properly — check its web app is shared with “Anyone”.",
+      );
+    }
+  } finally {
+    // Only now: the body can stall just as the headers can.
+    window.clearTimeout(timer);
   }
 
   if (!reply.ok) return failure(reply.error ?? 'The Google Sheet refused that.', false);

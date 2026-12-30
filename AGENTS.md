@@ -79,6 +79,11 @@ portrait, 2 on a phone).
   remembers ids for 6 hours (CacheService's limit) and ignores repeats. The
   client keeps the in-flight batch, opId included, in `localStorage` and
   resends it unchanged after a failure or reload. Don't give a resend a new id.
+- **Every request to the Sheet has a time limit** (`GIVE_UP_AFTER_MS` in
+  `src/backend.ts`). Only one batch is ever in flight, so a request that was
+  never answered used to hold back every later tap until the app was reloaded,
+  with only "Saving…" on screen. Keep the limit above the script's 25 s
+  `waitLock`, and keep the timer running until the body has been read.
 - **The screen shows server + in-flight + pending.** A poll answer is
   dropped if a send started or finished while it was out (`epoch` in
   `src/store.ts`). Otherwise it can briefly count this iPad's taps twice or

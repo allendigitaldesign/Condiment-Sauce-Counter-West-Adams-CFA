@@ -183,6 +183,64 @@ test('a Sheet made when Syrup was a sauce keeps using the same column', () => {
   assert.equal(row[after.indexOf('Buffalo') + 1], 2);
 });
 
+/** Taps on a run of days, one item a day, and the two tabs they made. */
+function tapOn(loaded, days) {
+  for (const day of days) {
+    loaded.clock.now = Date.parse(`${day}T18:00:00Z`);
+    assert.equal(post(loaded.script, { opId: opId(), deltas: { ranch: 2 } }).ok, true);
+  }
+}
+const logDays = ({ spreadsheet }) =>
+  spreadsheet.getSheetByName('Tap Log').cells.slice(1).map((r) => r[1]);
+const countRows = ({ spreadsheet }) =>
+  spreadsheet.getSheetByName('Daily Counts').cells.map((r) => [...r]);
+
+test('log rows over two months old go with the first tap of a day; Daily Counts never changes', () => {
+  const loaded = fresh();
+  tapOn(loaded, ['2026-10-22', '2026-10-31', '2026-11-02', '2026-12-31']);
+  // 22 Oct was still within two months until 22 Dec, so 31 Dec cleared it.
+  assert.deepEqual(logDays(loaded), ['2026-10-31', '2026-11-02', '2026-12-31']);
+
+  const before = countRows(loaded);
+  tapOn(loaded, ['2027-01-02']);
+  assert.deepEqual(logDays(loaded), ['2026-11-02', '2026-12-31', '2027-01-02']);
+  const after = countRows(loaded);
+  assert.deepEqual(after.slice(0, -1), before);
+  assert.deepEqual(
+    after.slice(1).map((r) => r[0]),
+    ['2026-10-22', '2026-10-31', '2026-11-02', '2026-12-31', '2027-01-02'],
+  );
+  assert.ok(after.slice(1).every((r) => r.at(-1) === 2));
+  assert.equal(loaded.spreadsheet.getSheetByName('Tap Log').cells[0][0], 'Timestamp');
+});
+
+test('two months before 30 April is the end of February, not March', () => {
+  const loaded = fresh();
+  tapOn(loaded, ['2027-02-27', '2027-03-01', '2027-04-30']);
+  assert.deepEqual(logDays(loaded), ['2027-03-01', '2027-04-30']);
+});
+
+test('a log somebody sorted or typed in is still tidied, without losing anything recent', () => {
+  const loaded = fresh();
+  tapOn(loaded, ['2026-10-22', '2026-11-20', '2026-12-10']);
+  const log = loaded.spreadsheet.getSheetByName('Tap Log');
+  log.cells.splice(1, 3, ...log.cells.slice(1).reverse(), ['a note', '', '', '', '']);
+  tapOn(loaded, ['2027-01-04']);
+  assert.deepEqual(logDays(loaded), ['2026-11-20', '2026-12-10', '2027-01-04', '']);
+  assert.equal(log.cells.at(-1)[0], 'a note');
+});
+
+test('a tidy that fails never costs a tap', () => {
+  const loaded = fresh();
+  tapOn(loaded, ['2026-10-22']);
+  loaded.spreadsheet.getSheetByName('Tap Log').deleteRows = () => {
+    throw new Error('no');
+  };
+  tapOn(loaded, ['2027-01-04']);
+  assert.equal(get(loaded.script).counts.ranch, 2);
+  assert.equal(logDays(loaded).length, 2);
+});
+
 test('the item list in the app and in the script match exactly', () => {
   const { script } = loadScript();
   const fromScript = [];

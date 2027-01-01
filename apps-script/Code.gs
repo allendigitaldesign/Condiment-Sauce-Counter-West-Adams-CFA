@@ -5,6 +5,7 @@
 var TIME_ZONE = 'America/Los_Angeles';
 var COUNTS_SHEET = 'Daily Counts';
 var LOG_SHEET = 'Tap Log';
+var KEEP_LOG_MONTHS = 2; // older Tap Log rows are deleted; Daily Counts is kept forever
 
 /**
  * Everything the store counts. This list is written TWICE: here, and in
@@ -115,7 +116,8 @@ var ITEM_IDS = typeof ITEMS === 'undefined' ? [] : Object.keys(ITEMS);
  *   Daily Counts  one row per day, one column per item, plus a Total. The row
  *                 for a day appears the first time anyone taps that day.
  *   Tap Log       every change as it arrives — when, which item, how many —
- *                 so a correction can always be traced.
+ *                 so a correction can always be traced. Rows older than
+ *                 KEEP_LOG_MONTHS are deleted with the first tap of each day.
  *
  * Every device using the app — any number of iPads or phones — counts into
  * the same numbers. None of them is told apart.
@@ -204,6 +206,7 @@ function applyBatch(body) {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheet = ensureCountsSheet(ss);
     var columns = columnMap(sheet);
+    var rowsBefore = sheet.getLastRow();
     var row = findOrAddRow(sheet, day);
     var width = sheet.getLastColumn();
     var values = sheet.getRange(row, 1, 1, width).getValues()[0];
@@ -231,6 +234,16 @@ function applyBatch(body) {
     SpreadsheetApp.flush();
     cache.put('op:' + opId, '1', 21600); // six hours — the longest the cache allows
     cache.put('day:' + day, JSON.stringify(counts), 20);
+
+    // A new row means the first tap of a day. Last of all, and never allowed
+    // to fail the batch: the taps above are already saved.
+    if (row > rowsBefore) {
+      try {
+        tidyLog(ss);
+      } catch (err) {
+        console.error('Could not tidy the Tap Log: ' + err); // tomorrow tries again
+      }
+    }
 
     return { date: day, today: today(), counts: counts };
   } finally {
@@ -478,6 +491,55 @@ function logChanges(ss, day, applied) {
     return [now, day, item.category, item.label, entry[1]];
   });
   sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, 5).setValues(rows);
+}
+
+/**
+ * Deletes Tap Log rows older than KEEP_LOG_MONTHS. Only ever touches the Tap
+ * Log: Daily Counts holds its own numbers and doesn't depend on these rows.
+ *
+ * Run from the first tap of the day rather than a timed trigger, which would
+ * need another Google permission and a second thing to set up.
+ */
+function tidyLog(ss) {
+  var sheet = ss.getSheetByName(LOG_SHEET);
+  if (!sheet || sheet.getLastRow() < 2) return;
+
+  var cutoff = monthsAgo(KEEP_LOG_MONTHS);
+  var found = oldLogRows(sheet, cutoff);
+  if (found.total > found.atTop) {
+    // Somebody sorted the log another way. Put it back in time order, so the
+    // old rows are together at the top.
+    sheet
+      .getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn())
+      .sort({ column: 1, ascending: true });
+    found = oldLogRows(sheet, cutoff);
+  }
+  if (found.atTop) sheet.deleteRows(2, found.atTop);
+}
+
+/** How many log rows are older than `cutoff`, and how many of those lead the list. */
+function oldLogRows(sheet, cutoff) {
+  var stamps = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues();
+  var total = 0;
+  var atTop = 0;
+  stamps.forEach(function (line, i) {
+    var stamp = line[0];
+    // Anything that isn't a time (a note typed in by hand) is left alone.
+    if (Object.prototype.toString.call(stamp) !== '[object Date]') return;
+    if (stamp.getTime() >= cutoff.getTime()) return;
+    total += 1;
+    if (atTop === i) atTop += 1;
+  });
+  return { total: total, atTop: atTop };
+}
+
+function monthsAgo(months) {
+  var date = new Date();
+  var day = date.getDate();
+  date.setMonth(date.getMonth() - months);
+  // 30 April less two months is "30 February", which rolls into March.
+  if (date.getDate() !== day) date.setDate(0);
+  return date;
 }
 
 /* --- Set up, run once by hand --------------------------------------------- */

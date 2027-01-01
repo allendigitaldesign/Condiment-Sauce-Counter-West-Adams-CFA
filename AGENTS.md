@@ -105,6 +105,11 @@ portrait, 2 on a phone).
   offline taps land on last night's row. Dates in the Sheet are stored as
   **text** (`setNumberFormat('@')`). If Sheets turned them into dates they
   would display as `10/21/2026` and never match again.
+- **The Tap Log is trimmed to two months** (`KEEP_LOG_MONTHS`, `tidyLog` in
+  the script) by the first batch of each day, after its taps are saved and
+  inside a `try`, so a failed tidy never costs a tap. Not a timed trigger:
+  that needs another Google permission. The owner asked that **Daily Counts
+  is never affected**, so nothing may be recomputed from the log.
 - **Counts never go below zero**, in the client (the − is refused) and in the
   script (clamped). The Tap Log records only what actually changed.
 - **Polling is every 3 s, only while the page is visible.** Reads go through

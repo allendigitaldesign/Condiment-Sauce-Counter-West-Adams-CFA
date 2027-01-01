@@ -55,7 +55,9 @@ Two tabs, which the script makes by itself:
 - **Daily Counts**: one row per day, one column per item, and a Total. Today's
   row appears with the first tap of the day.
 - **Tap Log**: every change as it came in, with the time, the item, and how
-  many (a −1 shows up as a correction).
+  many (a −1 shows up as a correction). Anything older than two months is
+  deleted by itself, with the first tap of each day. **Daily Counts is never
+  cleared**, so every day's totals stay for good.
 
 You can add your own tabs, charts or formulas to the Sheet. Don't rename the
 two tabs or the item headings in row 1, because that's how the script finds

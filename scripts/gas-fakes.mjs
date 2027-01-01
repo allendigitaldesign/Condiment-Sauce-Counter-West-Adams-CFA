@@ -47,6 +47,10 @@ class FakeSheet {
     if (row < 2) throw new Error('deleteRows: would delete the headings');
     this.cells.splice(row - 1, howMany);
   }
+  getMaxColumns() {
+    return Math.max(26, this.getLastColumn());
+  }
+  insertColumnAfter() {}
   setFrozenRows() {}
   setFrozenColumns() {}
 }
@@ -179,6 +183,7 @@ export function loadScript({ fromLine = 1 } = {}) {
     Number,
     String,
     Object,
+    RegExp,
     Error,
     isFinite,
     console: { error() {} },

@@ -79,11 +79,15 @@ export function CounterScreen() {
         </div>
       )}
 
-      <main className={`columns${state.partial ? ' is-partial' : ''}`}>
+      <main
+        className={`columns${state.partial ? ' is-partial' : ''}${
+          (state.seasonal?.length ?? 0) > 4 ? ' has-more-seasonal' : ''
+        }`}
+      >
         {LANDSCAPE_COLUMNS.map((column) => (
           <div className="column" key={column.join()}>
             {column.map((id) => {
-              const category = showing(BY_ID.get(id)!, state.seasonal);
+              const category = showing(BY_ID.get(id)!, state);
               if (!category.items.length) return null;
               return (
                 <Section
@@ -118,9 +122,10 @@ export function CounterScreen() {
 }
 
 /** A seasonal section with only the items that are switched on; any other as it is. */
-function showing(category: Category, seasonal: CounterState['seasonal']): Category {
+function showing(category: Category, { seasonal, ownItems }: CounterState): Category {
   if (!category.seasonal) return category;
-  return { ...category, items: category.items.filter((i) => seasonal?.includes(i.id)) };
+  const items = [...category.items, ...(ownItems ?? [])];
+  return { ...category, items: items.filter((i) => seasonal?.includes(i.id)) };
 }
 
 function Section({

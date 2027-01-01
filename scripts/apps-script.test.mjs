@@ -183,6 +183,88 @@ test('a Sheet made when Syrup was a sauce keeps using the same column', () => {
   assert.equal(row[after.indexOf('Buffalo') + 1], 2);
 });
 
+test('an item added in the app is switched on, counted, totalled and logged', () => {
+  const { script, spreadsheet } = fresh();
+  const added = post(script, { addSeasonal: '  Peach   Sauce ' });
+  assert.equal(added.ok, true);
+  assert.deepEqual(added.seasonalItems, [{ id: 'own-peach-sauce', label: 'Peach Sauce' }]);
+  assert.deepEqual(added.seasonal, ['own-peach-sauce']);
+
+  // Sent again, or typed again in another case: still the one item.
+  assert.deepEqual(post(script, { addSeasonal: 'peach sauce' }).seasonalItems, added.seasonalItems);
+
+  post(script, { opId: opId(), deltas: { ranch: 1, 'own-peach-sauce': 3 } });
+  assert.equal(get(script).counts['own-peach-sauce'], 3);
+  const [header, row] = spreadsheet.getSheetByName('Daily Counts').cells;
+  assert.equal(header.filter((l) => l === 'Peach Sauce').length, 1);
+  assert.equal(row[header.indexOf('Peach Sauce')], 3);
+  assert.equal(row[header.indexOf('Total')], 4);
+  assert.deepEqual(spreadsheet.getSheetByName('Tap Log').cells.at(-1).slice(2), [
+    'Seasonal', 'Peach Sauce', 3,
+  ]);
+});
+
+test('an added item can be switched off, and removed without losing its counts', () => {
+  const { script, spreadsheet, clock } = fresh();
+  const id = 'own-peach-sauce';
+  post(script, { addSeasonal: 'Peach Sauce' });
+  post(script, { opId: opId(), deltas: { [id]: 3 } });
+  const off = post(script, { seasonal: { [id]: false } });
+  assert.deepEqual([off.seasonal, off.seasonalItems.length], [[], 1]);
+
+  const gone = post(script, { removeSeasonal: id });
+  assert.deepEqual([gone.seasonal, gone.seasonalItems], [[], []]);
+  // A late tap, and somebody else's: the Total still holds all of them.
+  post(script, { opId: opId(), deltas: { [id]: 1, ranch: 1 } });
+  const [header, row] = spreadsheet.getSheetByName('Daily Counts').cells;
+  assert.equal(row[header.indexOf('Peach Sauce')], 4);
+  assert.equal(row[header.indexOf('Total')], 5);
+  assert.deepEqual(post(script, { seasonal: { [id]: true } }).seasonal, []);
+
+  clock.now += 400 * 24 * 3600 * 1000; // next year it comes back, same column
+  assert.deepEqual(post(script, { addSeasonal: 'Peach Sauce' }).seasonal, [id]);
+  assert.equal(header.filter((l) => l === 'Peach Sauce').length, 1);
+});
+
+test('a tap on an item added seconds ago is not lost to a stale cache', () => {
+  const { script, cache } = fresh();
+  post(script, { addSeasonal: 'Peach Sauce' });
+  // What a poll that began before the item was added can leave behind, in a
+  // script run that has never heard of it.
+  cache.set('own-items', { value: '[]', until: Infinity });
+  delete script.ITEMS['own-peach-sauce'];
+  script.ITEM_IDS.pop();
+  const reply = post(script, { opId: opId(), deltas: { 'own-peach-sauce': 2 } });
+  assert.equal(reply.counts['own-peach-sauce'], 2);
+});
+
+test('names that would break the Sheet or clash are refused, with a reason', () => {
+  const { script, spreadsheet } = fresh();
+  const before = JSON.stringify(spreadsheet.getSheetByName('Daily Counts').cells);
+  for (const name of ['=1+1', '+x', '   ', '🍑', '123', 'x'.repeat(25), 'Ranch', 'ranch', 'syrup', 'Total', 'a\u0000b', '<b>']) {
+    const reply = post(script, { addSeasonal: name });
+    assert.equal(reply.ok, false, name);
+    assert.ok(reply.error.length > 10 && !/Error/.test(reply.error), reply.error);
+  }
+  assert.equal(JSON.stringify(spreadsheet.getSheetByName('Daily Counts').cells), before);
+  assert.deepEqual(get(script).seasonalItems, []);
+  for (const name of ["Zax's Dip", 'Jalapeño Ranch', 'Salt & Lime', 'constructor']) {
+    assert.equal(post(script, { addSeasonal: name }).ok, true, name);
+  }
+  assert.equal(post(script, { opId: opId(), deltas: { 'own-constructor': 2 } }).counts['own-constructor'], 2);
+});
+
+test('no more seasonal items are switched on than fit the screen', () => {
+  const { script } = fresh();
+  for (let i = 1; i <= 8; i++) assert.equal(post(script, { addSeasonal: `Sauce ${i}` }).ok, true);
+  const ninth = post(script, { addSeasonal: 'Sauce 9' });
+  assert.match(ninth.error, /Only 8 seasonal items fit/);
+  assert.match(post(script, { seasonal: { syrup: true } }).error, /Only 8/);
+  assert.equal(get(script).seasonalItems.length, 8); // the ninth wasn't half-added
+  post(script, { seasonal: { 'own-sauce-1': false } });
+  assert.equal(post(script, { addSeasonal: 'Sauce 9' }).seasonal.length, 8);
+});
+
 /** Taps on a run of days, one item a day, and the two tabs they made. */
 function tapOn(loaded, days) {
   for (const day of days) {

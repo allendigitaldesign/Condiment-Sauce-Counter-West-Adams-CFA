@@ -14,7 +14,7 @@
  */
 
 import { storeToday } from './dates';
-import { ITEM_IDS } from './items';
+import { ITEM_IDS, type Item } from './items';
 
 export type Counts = Record<string, number>;
 
@@ -35,7 +35,15 @@ export type DayCounts = {
    * seasonal items existed.
    */
   seasonal?: string[];
+  /** Seasonal items added in the app, switched on or not. Missing as above. */
+  seasonalItems?: Item[];
 };
+
+/** A change to the seasonal items, for every device. */
+export type SeasonalChange =
+  | { seasonal: Record<string, boolean> } // switch on or off
+  | { addSeasonal: string } // a new one, by name
+  | { removeSeasonal: string }; // one added in the app, by id
 
 /**
  * Something went wrong. `retry` is true when it is worth sending the same
@@ -50,8 +58,7 @@ export type Backend = {
   demo: boolean;
   load(date: string): Promise<DayCounts | Failure>;
   send(batch: Batch): Promise<DayCounts | Failure>;
-  /** Show or hide a seasonal item on every device. */
-  setSeasonal(id: string, on: boolean): Promise<DayCounts | Failure>;
+  changeSeasonal(change: SeasonalChange): Promise<DayCounts | Failure>;
 };
 
 export const isFailure = (value: DayCounts | Failure): value is Failure => 'failed' in value;
@@ -79,6 +86,7 @@ type Reply = {
   counts: Counts;
   sheetUrl?: string;
   seasonal?: string[];
+  seasonalItems?: Item[];
 };
 
 /**
@@ -124,6 +132,7 @@ async function ask(init?: RequestInit, query = ''): Promise<DayCounts | Failure>
     counts: reply.counts,
     sheetUrl: reply.sheetUrl,
     seasonal: reply.seasonal,
+    seasonalItems: reply.seasonalItems,
   };
 }
 
@@ -148,8 +157,8 @@ const sheetBackend: Backend = {
     return post(batch);
   },
 
-  setSeasonal(id, on) {
-    return post({ seasonal: { [id]: on } });
+  changeSeasonal(change) {
+    return post(change);
   },
 };
 
@@ -158,12 +167,16 @@ const sheetBackend: Backend = {
 const DEMO_KEY = 'cfa-counter:demo-counts';
 const DEMO_SEASONAL_KEY = 'cfa-counter:demo-seasonal';
 
-function readDemoSeasonal(): string[] {
+type DemoSeasonal = { on: string[]; items: Item[] };
+
+function readDemoSeasonal(): DemoSeasonal {
   try {
-    return JSON.parse(localStorage.getItem(DEMO_SEASONAL_KEY) ?? '[]') as string[];
+    const saved = JSON.parse(localStorage.getItem(DEMO_SEASONAL_KEY) ?? 'null') as DemoSeasonal;
+    if (Array.isArray(saved?.items)) return saved;
   } catch {
-    return [];
+    // Fall through to none.
   }
+  return { on: [], items: [] };
 }
 
 function readDemo(): Record<string, Counts> {
@@ -176,8 +189,8 @@ function readDemo(): Record<string, Counts> {
 
 function dayOf(all: Record<string, Counts>, date: string): Counts {
   const out: Counts = {};
-  for (const id of ITEM_IDS) out[id] = all[date]?.[id] ?? 0;
-  return out;
+  for (const id of ITEM_IDS) out[id] = 0;
+  return { ...out, ...all[date] };
 }
 
 const seenOps = new Set<string>();
@@ -186,19 +199,32 @@ const demoBackend: Backend = {
   demo: true,
 
   async load(date) {
-    return { date, counts: dayOf(readDemo(), date), seasonal: readDemoSeasonal() };
+    const { on, items } = readDemoSeasonal();
+    return { date, counts: dayOf(readDemo(), date), seasonal: on, seasonalItems: items };
   },
 
-  async setSeasonal(id, on) {
-    const seasonal = readDemoSeasonal().filter((other) => other !== id);
-    if (on) seasonal.push(id);
+  async changeSeasonal(change) {
+    let { on, items } = readDemoSeasonal();
+    if ('seasonal' in change) {
+      for (const [id, wanted] of Object.entries(change.seasonal)) {
+        on = on.filter((other) => other !== id);
+        if (wanted) on.push(id);
+      }
+    } else if ('addSeasonal' in change) {
+      const label = change.addSeasonal.trim();
+      const id = `own-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+      if (!items.some((item) => item.id === id)) items = [...items, { id, label }];
+      if (!on.includes(id)) on = [...on, id];
+    } else {
+      items = items.filter((item) => item.id !== change.removeSeasonal);
+      on = on.filter((id) => id !== change.removeSeasonal);
+    }
     try {
-      localStorage.setItem(DEMO_SEASONAL_KEY, JSON.stringify(seasonal));
+      localStorage.setItem(DEMO_SEASONAL_KEY, JSON.stringify({ on, items }));
     } catch {
       // As below: demo mode only.
     }
-    const date = storeToday();
-    return { date, counts: dayOf(readDemo(), date), seasonal };
+    return this.load(storeToday());
   },
 
   async send(batch) {
@@ -207,7 +233,7 @@ const demoBackend: Backend = {
     if (!seenOps.has(batch.opId)) {
       seenOps.add(batch.opId);
       for (const [id, change] of Object.entries(batch.deltas)) {
-        if (id in counts) counts[id] = Math.max(0, counts[id] + change);
+        counts[id] = Math.max(0, (counts[id] ?? 0) + change);
       }
       all[batch.date] = counts;
       try {

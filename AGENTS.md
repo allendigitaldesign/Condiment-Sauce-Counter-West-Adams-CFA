@@ -34,7 +34,7 @@ into the same daily tallies. The owner asked for exactly that, so don't
 reintroduce per-device labels without asking. At `≥900px` the
 sections sit in two columns (`LANDSCAPE_COLUMNS` in `src/items.ts`) and fill
 the screen exactly. **All 34 items must fit at 1133×744 (iPad mini landscape)
-with no scrolling.** If you add an item or anything to the header, check that
+with no scrolling**, and so must 8 seasonal items. If you add an item or anything to the header, check that
 it still does. Below 900px it becomes a scrolling page (4 tiles across on
 portrait, 2 on a phone).
 
@@ -53,6 +53,17 @@ portrait, 2 on a phone).
   so. Keep the script's 20 s cache of it: properties have a daily read quota
   that 3 s polling would otherwise use up. All 34 items fitting on the iPad
   mini includes the Seasonal row being shown.
+- **Seasonal items can also be added in the app** (`loadOwnItems` and below in
+  the script). They live in the script property `own-items`, have ids starting
+  `own-`, and join `ITEMS` at the start of each request. Removing one only
+  marks it `removed`: the script must keep knowing it, or its counts drop out
+  of that day's Total. Changes read the property, never the 20 s cache, or a
+  tap on a just-added item would be dropped as unknown. A name becomes a Sheet
+  heading, so `cleanLabel` must keep refusing anything that could be a formula.
+  They all share one icon (`iconFor` in `src/icons.ts`).
+- **At most 8 seasonal items on at once** (`MAX_SEASONAL_ON` in the script):
+  two rows, the most an iPad mini fits. Past four, the footer is hidden and
+  long names are cut to two lines there (`has-more-seasonal`).
 - **Every item needs an icon** in `src/icons.ts` (64×64 SVG insides, keyed
   by item id; `npm test` checks). They were drawn to match the pictures on
   the store's bin labels and approved one by one by the owner, so ask before

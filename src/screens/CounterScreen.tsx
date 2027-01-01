@@ -5,12 +5,14 @@ import { counted, isMuted, onMuteChange, setMuted, uncounted } from '../feedback
 import { CATEGORIES, LANDSCAPE_COLUMNS, type Category } from '../items';
 import { dismissProblem, tap, useCounter, type CounterState } from '../store';
 import { ItemTile } from '../components/ItemTile';
+import { SeasonalPanel } from '../components/SeasonalPanel';
 
 const BY_ID = new Map(CATEGORIES.map((c) => [c.id, c]));
 
 export function CounterScreen() {
   const state = useCounter();
   const [muted, setMutedState] = useState(isMuted());
+  const [seasonalOpen, setSeasonalOpen] = useState(false);
   useEffect(() => onMuteChange(() => setMutedState(isMuted())), []);
 
   const total = Object.values(state.counts).reduce((a, b) => a + b, 0);
@@ -39,6 +41,14 @@ export function CounterScreen() {
             <span className="header-total" aria-label={`${total} handed out today`}>
               <strong>{total}</strong> today
             </span>
+            <button
+              type="button"
+              className="header-link"
+              onClick={() => setSeasonalOpen(true)}
+              aria-haspopup="dialog"
+            >
+              Seasonal
+            </button>
             <button
               type="button"
               className="header-link is-icon"
@@ -73,7 +83,8 @@ export function CounterScreen() {
         {LANDSCAPE_COLUMNS.map((column) => (
           <div className="column" key={column.join()}>
             {column.map((id) => {
-              const category = BY_ID.get(id)!;
+              const category = showing(BY_ID.get(id)!, state.seasonal);
+              if (!category.items.length) return null;
               return (
                 <Section
                   key={id}
@@ -100,8 +111,16 @@ export function CounterScreen() {
           </>
         )}
       </footer>
+
+      {seasonalOpen && <SeasonalPanel state={state} onClose={() => setSeasonalOpen(false)} />}
     </>
   );
+}
+
+/** A seasonal section with only the items that are switched on; any other as it is. */
+function showing(category: Category, seasonal: CounterState['seasonal']): Category {
+  if (!category.seasonal) return category;
+  return { ...category, items: category.items.filter((i) => seasonal?.includes(i.id)) };
 }
 
 function Section({

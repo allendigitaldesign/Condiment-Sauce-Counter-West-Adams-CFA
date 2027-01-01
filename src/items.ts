@@ -14,6 +14,11 @@ export type Item = { id: string; label: string };
 export type Category = {
   id: string;
   label: string;
+  /**
+   * Items that come and go. They are hidden until switched on with the
+   * Seasonal button in the app, and the Sheet remembers which are on.
+   */
+  seasonal?: true;
   items: Item[];
 };
 
@@ -30,7 +35,6 @@ export const CATEGORIES: Category[] = [
       { id: 'sriracha', label: 'Sriracha' },
       { id: 'honey-mustard', label: 'Honey Mustard' },
       { id: 'buffalo', label: 'Buffalo' },
-      { id: 'syrup', label: 'Syrup' },
     ],
   },
   {
@@ -44,6 +48,14 @@ export const CATEGORIES: Category[] = [
       { id: 'light-italian', label: 'Light Italian' },
       { id: 'zesty-apple-cider', label: 'Zesty Apple Cider' },
       { id: 'creamy-salsa', label: 'Creamy Salsa' },
+    ],
+  },
+  {
+    id: 'seasonal',
+    label: 'Seasonal',
+    seasonal: true,
+    items: [
+      { id: 'syrup', label: 'Syrup' },
     ],
   },
   {
@@ -89,9 +101,11 @@ export const CATEGORIES: Category[] = [
  * two sides come out about the same height and nothing needs scrolling.
  */
 export const LANDSCAPE_COLUMNS: string[][] = [
-  ['sauces', 'dressings'],
+  ['sauces', 'dressings', 'seasonal'],
   ['condiments', 'coffee', 'utensils'],
 ];
+
+export const SEASONAL_ITEMS: Item[] = CATEGORIES.filter((c) => c.seasonal).flatMap((c) => c.items);
 
 export const ALL_ITEMS: Item[] = CATEGORIES.flatMap((c) => c.items);
 

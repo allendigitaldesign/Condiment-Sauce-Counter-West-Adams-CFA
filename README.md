@@ -21,8 +21,9 @@ opens like a normal app.
 
 | Section | Items |
 | --- | --- |
-| Sauces | CFA Sauce, Ranch, BBQ, Polynesian, Sriracha, Honey Mustard, Buffalo, Syrup |
+| Sauces | CFA Sauce, Spicy CFA Sauce, Ranch, BBQ, Polynesian, Sriracha, Honey Mustard, Buffalo |
 | Dressings | Avocado Lime Ranch, Garden & Herb Ranch, FF Honey Mustard, Light Balsamic, Light Italian, Zesty Apple Cider, Creamy Salsa |
+| Seasonal | Syrup (only on the counter while it's switched on) |
 | Condiments | Ketchup, Mayo, Mustard, Grape Jelly, Strawberry Jelly, Honey, Texas Pete, Salsa, Honey Roasted BBQ, Salt, Pepper |
 | Coffee Condiments | Half & Half, French Vanilla, Sugar, Splenda |
 | Utensils | Forks, Knives, Spoons |
@@ -35,6 +36,11 @@ opens like a normal app.
   just as if you'd tapped that many times.
 - **Tapped by mistake?** Press the small **−** in the tile's bottom corner. It
   only appears once an item has a count, and it never goes below zero.
+- **Adding or removing a seasonal item (Syrup):** press **Seasonal** in the
+  red bar and flip its switch. On adds its tile to every iPad within a few
+  seconds; off takes it away again. It stays that way until someone changes
+  it. Nothing already counted is lost when an item is switched off. This needs
+  the wifi, unlike tapping.
 - The number in each section's corner is that section's total. The number in
   the red bar at the top is everything handed out today.
 - **Live / Saving… / Offline** at the top right shows how it's talking to the
@@ -156,7 +162,7 @@ On each iPad (or any other device that should count):
 2. Open it from the home screen. That's it. There's nothing to choose, and it
    starts counting into the shared tallies straight away.
 3. **Settings → Display & Brightness → Auto-Lock → Never** if it sits on a
-   stand. Landscape works best, since all 34 items fit on one screen.
+   stand. Landscape works best, since all 34 items (Syrup included) fit on one screen.
 
 ---
 
@@ -205,6 +211,10 @@ A new item also needs an icon in `src/icons.ts`, under the same id (`npm test`
 fails without one). The icons are drawn to match the pictures on the store's
 bin labels.
 
+To add another **seasonal** item, put it in the `Seasonal` section of both
+lists. It gets its own switch under the app's **Seasonal** button, and starts
+switched off.
+
 ## How it's put together
 
 | File | What it does |
@@ -217,6 +227,7 @@ bin labels.
 | `src/screens/CounterScreen.tsx` | The counter itself |
 | `src/components/ItemTile.tsx` | One item's tile, with its − button and press-and-hold |
 | `src/components/AmountPad.tsx` | The number pad that press-and-hold opens |
+| `src/components/SeasonalPanel.tsx` | The on/off switches behind the Seasonal button |
 | `src/styles.css` | All the styling, using the Care Calendar's colours |
 | `scripts/mock-sheet.mjs` | A pretend Sheet for trying it out locally |
 | `scripts/apps-script.test.mjs` | The tests for `Code.gs` |

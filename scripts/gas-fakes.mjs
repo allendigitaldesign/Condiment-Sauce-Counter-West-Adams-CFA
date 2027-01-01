@@ -144,6 +144,7 @@ function formatDate(date, timeZone, pattern) {
 export function loadScript({ fromLine = 1 } = {}) {
   const spreadsheet = new FakeSpreadsheet();
   const cache = new Map();
+  const properties = new Map();
   const clock = { now: null };
 
   const RealDate = Date;
@@ -182,6 +183,14 @@ export function loadScript({ fromLine = 1 } = {}) {
         },
         put: (key, value, seconds) => {
           cache.set(key, { value, until: ClockDate.now() + seconds * 1000 });
+        },
+      }),
+    },
+    PropertiesService: {
+      getScriptProperties: () => ({
+        getProperty: (key) => properties.get(key) ?? null,
+        setProperty: (key, value) => {
+          properties.set(key, String(value));
         },
       }),
     },

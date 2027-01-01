@@ -128,6 +128,12 @@ button {
   .header-titles {
     flex: 1 1 100%;
   }
+
+  /* "Offline · 12 waiting" and the Seasonal button don't fit on one line. */
+  .header-buttons {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+  }
 }
 
 .header-total {
@@ -506,6 +512,92 @@ button {
   }
 }
 
+/* --- Seasonal switches (the header's Seasonal button) -------------------- */
+
+.seasonal-help,
+.seasonal-note {
+  margin: 2px 0 12px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.seasonal-note {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fff4e0;
+  color: #8a5208;
+}
+
+.seasonal-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 64px;
+  padding: 10px 14px;
+  background: var(--cream);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--red-muted);
+  text-align: left;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.seasonal-row + .seasonal-row {
+  margin-top: 8px;
+}
+
+.seasonal-row:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.seasonal-row .tile-icon {
+  width: 36px;
+  height: 36px;
+  margin: 0;
+}
+
+.seasonal-name {
+  flex: 1 1 auto;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.seasonal-state {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.switch {
+  flex: 0 0 auto;
+  width: 52px;
+  height: 32px;
+  padding: 3px;
+  border-radius: 999px;
+  background: #cfc4bc;
+  transition: background 140ms ease;
+}
+
+.switch::after {
+  content: '';
+  display: block;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--white);
+  transition: transform 140ms ease;
+}
+
+[aria-checked='true'] > .switch {
+  background: var(--red);
+}
+
+[aria-checked='true'] > .switch::after {
+  transform: translateX(20px);
+}
+
 /* --- Messages and footer ------------------------------------------------- */
 
 .notice {
@@ -676,8 +768,8 @@ button {
 
 /* --- iPad landscape -------------------------------------------------------
 
-   The two sides of LANDSCAPE_COLUMNS in src/items.ts side by side: sauces and
-   dressings on the left, everything else on the right. All 34 items fit on an
+   The two sides of LANDSCAPE_COLUMNS in src/items.ts side by side: sauces,
+   dressings and seasonal on the left, everything else on the right. All 34 items fit on an
    iPad mini (1133×744) without scrolling — if you add anything to the header
    or an item to the list, check that it still does. */
 

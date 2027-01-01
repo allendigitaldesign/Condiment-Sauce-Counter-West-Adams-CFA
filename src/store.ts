@@ -27,7 +27,7 @@
  */
 
 import { useSyncExternalStore } from 'react';
-import { backend, isFailure, type Batch, type Counts } from './backend';
+import { backend, isFailure, type Batch, type Counts, type DayCounts } from './backend';
 import { storeToday } from './dates';
 import { ALL_ITEMS } from './items';
 
@@ -57,10 +57,15 @@ export type CounterState = {
   /** A refusal from the Sheet worth showing someone. */
   problem: string | null;
   sheetUrl: string | null;
+  /**
+   * Ids of the seasonal items switched on, or null if the Sheet hasn't said:
+   * either it hasn't answered yet, or its script predates seasonal items.
+   */
+  seasonal: string[] | null;
 };
 
 type Queue = { pending: Record<string, Counts>; inFlight: Batch | null };
-type Last = { date: string; counts: Counts; sheetUrl?: string };
+type Last = { date: string; counts: Counts; sheetUrl?: string; seasonal?: string[] };
 
 /* --- Saved on the device -------------------------------------------------- */
 
@@ -90,7 +95,7 @@ let last: Last | null = read<Last | null>(LAST_KEY, null);
 let status: SyncStatus = 'loading';
 let problem: string | null = null;
 let sending = false;
-/** Bumped whenever a send starts or ends; see "WHAT THE SCREEN SHOWS". */
+/** Bumped whenever a send or a seasonal switch starts or ends; see "WHAT THE SCREEN SHOWS". */
 let epoch = 0;
 let sendTimer: number | undefined;
 let retryDelay = 2000;
@@ -115,6 +120,8 @@ function build(): CounterState {
     waiting: waitingTaps(),
     problem,
     sheetUrl: last?.sheetUrl ?? null,
+    // Not tied to the day: an item that is on stays on overnight.
+    seasonal: last?.seasonal ?? null,
   };
 }
 
@@ -216,7 +223,7 @@ async function send(): Promise<void> {
   retryDelay = 2000;
   queue.inFlight = null;
   saveQueue();
-  if (result.date === today) remember(result.date, result.counts, result.sheetUrl);
+  if (result.date === today) remember(result);
   status = 'live';
   changed();
   if (Object.keys(queue.pending).length) scheduleSend(SEND_AFTER_MS);
@@ -239,9 +246,37 @@ function splitBatch(deltas: Counts): { now: Counts; later: Counts | null } {
   return { now, later: Object.keys(later).length ? later : null };
 }
 
-function remember(date: string, counts: Counts, sheetUrl?: string): void {
-  last = { date, counts, sheetUrl: sheetUrl ?? last?.sheetUrl };
+function remember({ date, counts, sheetUrl, seasonal }: DayCounts): void {
+  last = {
+    date,
+    counts,
+    sheetUrl: sheetUrl ?? last?.sheetUrl,
+    seasonal: seasonal ?? last?.seasonal,
+  };
   write(LAST_KEY, last);
+}
+
+/* --- Seasonal items ------------------------------------------------------- */
+
+/**
+ * Show or hide a seasonal item on every device. Unlike a tap, this isn't saved
+ * up for later: nothing changes until the Sheet has agreed. Resolves to null
+ * when it worked, or to what went wrong.
+ *
+ * Only the seasonal part of the answer is used. Its counts might or might not
+ * include a batch that is in flight, which the next poll sorts out.
+ */
+export async function setSeasonal(id: string, on: boolean): Promise<string | null> {
+  epoch++;
+  const result = await backend.setSeasonal(id, on);
+  epoch++;
+  if (isFailure(result)) return result.message;
+  if (last) {
+    last = { ...last, seasonal: result.seasonal };
+    write(LAST_KEY, last);
+  }
+  changed();
+  return null;
 }
 
 /* --- Hearing about the other devices -------------------------------------- */
@@ -257,7 +292,7 @@ async function refresh(): Promise<void> {
     if (result.retry) status = 'offline';
     else problem = result.message;
   } else {
-    remember(result.date, result.counts, result.sheetUrl);
+    remember(result);
     if (status !== 'live') status = 'live';
   }
   changed();

@@ -26,7 +26,6 @@ var CATEGORIES = [
       ['sriracha', 'Sriracha'],
       ['honey-mustard', 'Honey Mustard'],
       ['buffalo', 'Buffalo'],
-      ['syrup', 'Syrup'],
     ],
   },
   {
@@ -39,6 +38,13 @@ var CATEGORIES = [
       ['light-italian', 'Light Italian'],
       ['zesty-apple-cider', 'Zesty Apple Cider'],
       ['creamy-salsa', 'Creamy Salsa'],
+    ],
+  },
+  {
+    label: 'Seasonal',
+    seasonal: true, // hidden in the app until switched on there
+    items: [
+      ['syrup', 'Syrup'],
     ],
   },
   {
@@ -76,7 +82,7 @@ var CATEGORIES = [
   },
 ];
 
-/** id → { label, category }, built once from the list above. */
+/** id → { label, category, seasonal }, built once from the list above. */
 var ITEMS =
   typeof CATEGORIES === 'undefined'
     ? {} // only part of the file was pasted — checkWholeFilePasted_ says so
@@ -84,7 +90,11 @@ var ITEMS =
         var out = {};
         CATEGORIES.forEach(function (category) {
           category.items.forEach(function (pair) {
-            out[pair[0]] = { label: pair[1], category: category.label };
+            out[pair[0]] = {
+              label: pair[1],
+              category: category.label,
+              seasonal: !!category.seasonal,
+            };
           });
         });
         return out;
@@ -128,19 +138,26 @@ var ITEM_IDS = typeof ITEMS === 'undefined' ? [] : Object.keys(ITEMS);
 function doGet(e) {
   var params = (e && e.parameter) || {};
   return respond(function () {
-    var day = dayFrom(params.date);
-    return {
-      date: day,
-      today: today(),
-      counts: readDay(day),
-      sheetUrl: SpreadsheetApp.getActiveSpreadsheet().getUrl(),
-    };
+    return describeDay(dayFrom(params.date));
   });
+}
+
+function describeDay(day) {
+  return {
+    date: day,
+    today: today(),
+    counts: readDay(day),
+    seasonal: readSeasonal(),
+    sheetUrl: SpreadsheetApp.getActiveSpreadsheet().getUrl(),
+  };
 }
 
 /**
  * POST { opId, date, deltas: { itemId: n } } → that day's counts
  * after the change.
+ *
+ * POST { seasonal: { itemId: true | false } } → today, after switching a
+ * seasonal item on or off for every device.
  *
  * Sent as text/plain rather than JSON on purpose: a JSON content type makes
  * the browser ask permission first (a CORS "preflight"), and Apps Script has
@@ -149,7 +166,7 @@ function doGet(e) {
 function doPost(e) {
   return respond(function () {
     var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
-    return applyBatch(body);
+    return body.seasonal ? switchSeasonal(body.seasonal) : applyBatch(body);
   });
 }
 
@@ -289,6 +306,49 @@ function sumCounts(counts) {
 function toCount(value) {
   var n = Number(value);
   return isFinite(n) && n > 0 ? Math.round(n) : 0;
+}
+
+/* --- Seasonal items ------------------------------------------------------- */
+
+/**
+ * The ids of the seasonal items switched on right now. Kept in the script's
+ * own properties, so the choice lasts until someone changes it.
+ *
+ * This only decides what the app shows. A tap on an item that has just been
+ * switched off is still counted, and its column in the Sheet always stays.
+ *
+ * Cached because Google limits how often properties can be read in a day, and
+ * every device asks every few seconds.
+ */
+function readSeasonal() {
+  var cache = CacheService.getScriptCache();
+  var saved = cache.get('seasonal');
+  if (!saved) {
+    saved = PropertiesService.getScriptProperties().getProperty('seasonal') || '[]';
+    cache.put('seasonal', saved, 20);
+  }
+  return JSON.parse(saved).filter(function (id) {
+    return ITEMS[id] && ITEMS[id].seasonal;
+  });
+}
+
+function switchSeasonal(changes) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    var store = PropertiesService.getScriptProperties();
+    var on = JSON.parse(store.getProperty('seasonal') || '[]');
+    var next = ITEM_IDS.filter(function (id) {
+      if (!ITEMS[id].seasonal) return false;
+      return typeof changes[id] === 'boolean' ? changes[id] : on.indexOf(id) !== -1;
+    });
+    var saved = JSON.stringify(next);
+    store.setProperty('seasonal', saved);
+    CacheService.getScriptCache().put('seasonal', saved, 20);
+  } finally {
+    lock.releaseLock();
+  }
+  return describeDay(today());
 }
 
 /* --- Days ----------------------------------------------------------------- */

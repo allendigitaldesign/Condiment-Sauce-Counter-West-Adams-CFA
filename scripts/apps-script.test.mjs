@@ -138,6 +138,51 @@ test('an item added to the list later gets its own new column', () => {
   assert.equal(after[1].at(-1), 2);
 });
 
+test('seasonal items start off, and a switch is remembered for every device', () => {
+  const { script, clock } = fresh();
+  assert.deepEqual(get(script).seasonal, []);
+
+  const on = post(script, { seasonal: { syrup: true } });
+  assert.equal(on.ok, true);
+  assert.deepEqual(on.seasonal, ['syrup']);
+
+  clock.now += 40 * 24 * 3600 * 1000; // long after any cache has run out
+  assert.deepEqual(get(script).seasonal, ['syrup']);
+
+  assert.deepEqual(post(script, { seasonal: { syrup: false } }).seasonal, []);
+  assert.deepEqual(get(script).seasonal, []);
+});
+
+test('only seasonal items can be switched', () => {
+  const { script } = fresh();
+  const reply = post(script, { seasonal: { ranch: true, gravy: true, syrup: 'yes' } });
+  assert.deepEqual(reply.seasonal, []);
+});
+
+test('switching an item off loses nothing: its counts and column stay', () => {
+  const { script, spreadsheet } = fresh();
+  post(script, { seasonal: { syrup: true } });
+  post(script, { opId: opId(), deltas: { syrup: 3 } });
+  post(script, { seasonal: { syrup: false } });
+  // A tap from an iPad that hasn't heard yet.
+  assert.equal(post(script, { opId: opId(), deltas: { syrup: 1 } }).counts.syrup, 4);
+
+  const [header, row] = spreadsheet.getSheetByName('Daily Counts').cells;
+  assert.equal(row[header.indexOf('Syrup')], 4);
+  assert.equal(row.at(-1), 4);
+});
+
+test('a Sheet made when Syrup was a sauce keeps using the same column', () => {
+  const { script, spreadsheet } = fresh();
+  const header = spreadsheet.getSheetByName('Daily Counts').cells[0];
+  header.splice(header.indexOf('Syrup'), 1);
+  header.splice(header.indexOf('Buffalo') + 1, 0, 'Syrup');
+  post(script, { opId: opId(), deltas: { syrup: 2 } });
+  const [after, row] = spreadsheet.getSheetByName('Daily Counts').cells;
+  assert.equal(after.filter((l) => l === 'Syrup').length, 1);
+  assert.equal(row[after.indexOf('Buffalo') + 1], 2);
+});
+
 test('the item list in the app and in the script match exactly', () => {
   const { script } = loadScript();
   const fromScript = [];

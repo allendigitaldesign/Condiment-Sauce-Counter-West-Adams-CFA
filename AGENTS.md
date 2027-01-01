@@ -44,6 +44,15 @@ portrait, 2 on a phone).
   `apps-script/Code.gs`. Ids must match exactly, or taps on the mismatched
   item are silently dropped by the script. `npm test` compares them, and CI
   runs it.
+- **Seasonal items** (Syrup) are ordinary items in a category marked
+  `seasonal` in both lists. Which ones are on is one shared setting in the
+  script's properties, not per device. It is sent only with `doGet` and
+  switch replies, never with batch replies. It only hides the tile: the script
+  counts a switched-off item anyway, so late taps aren't lost. A reply without
+  `seasonal` means the Sheet still runs an older `Code.gs`, and the panel says
+  so. Keep the script's 20 s cache of it: properties have a daily read quota
+  that 3 s polling would otherwise use up. All 34 items fitting on the iPad
+  mini includes the Seasonal row being shown.
 - **Every item needs an icon** in `src/icons.ts` (64×64 SVG insides, keyed
   by item id; `npm test` checks). They were drawn to match the pictures on
   the store's bin labels and approved one by one by the owner, so ask before
@@ -96,6 +105,11 @@ portrait, 2 on a phone).
   offline taps land on last night's row. Dates in the Sheet are stored as
   **text** (`setNumberFormat('@')`). If Sheets turned them into dates they
   would display as `10/21/2026` and never match again.
+- **The Tap Log is trimmed to two months** (`KEEP_LOG_MONTHS`, `tidyLog` in
+  the script) by the first batch of each day, after its taps are saved and
+  inside a `try`, so a failed tidy never costs a tap. Not a timed trigger:
+  that needs another Google permission. The owner asked that **Daily Counts
+  is never affected**, so nothing may be recomputed from the log.
 - **Counts never go below zero**, in the client (the − is refused) and in the
   script (clamped). The Tap Log records only what actually changed.
 - **Polling is every 3 s, only while the page is visible.** Reads go through

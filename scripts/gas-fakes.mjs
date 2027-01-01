@@ -43,6 +43,10 @@ class FakeSheet {
   getRange(row, col, rows = 1, cols = 1) {
     return new FakeRange(this, row, col, rows, cols);
   }
+  deleteRows(row, howMany) {
+    if (row < 2) throw new Error('deleteRows: would delete the headings');
+    this.cells.splice(row - 1, howMany);
+  }
   setFrozenRows() {}
   setFrozenColumns() {}
 }
@@ -84,6 +88,16 @@ class FakeRange {
   }
   setValue(value) {
     return this.setValues([[value]]);
+  }
+  /** Like Sheets: dates in time order, then text, then blanks. */
+  sort({ column, ascending }) {
+    if (!ascending) throw new Error('sort: only ascending is faked');
+    const at = column - this.col;
+    const rank = (v) => (v === '' ? 2 : typeof v === 'string' ? 1 : 0);
+    const sorted = this.getValues().sort(
+      (a, b) => rank(a[at]) - rank(b[at]) || (a[at] < b[at] ? -1 : a[at] > b[at] ? 1 : 0),
+    );
+    return this.setValues(sorted);
   }
   setNumberFormat(format) {
     this.sheet.formats.push([this.row, this.col, format]);
@@ -144,6 +158,7 @@ function formatDate(date, timeZone, pattern) {
 export function loadScript({ fromLine = 1 } = {}) {
   const spreadsheet = new FakeSpreadsheet();
   const cache = new Map();
+  const properties = new Map();
   const clock = { now: null };
 
   const RealDate = Date;
@@ -166,6 +181,7 @@ export function loadScript({ fromLine = 1 } = {}) {
     Object,
     Error,
     isFinite,
+    console: { error() {} },
     SpreadsheetApp: {
       getActiveSpreadsheet: () => spreadsheet,
       flush() {},
@@ -182,6 +198,14 @@ export function loadScript({ fromLine = 1 } = {}) {
         },
         put: (key, value, seconds) => {
           cache.set(key, { value, until: ClockDate.now() + seconds * 1000 });
+        },
+      }),
+    },
+    PropertiesService: {
+      getScriptProperties: () => ({
+        getProperty: (key) => properties.get(key) ?? null,
+        setProperty: (key, value) => {
+          properties.set(key, String(value));
         },
       }),
     },

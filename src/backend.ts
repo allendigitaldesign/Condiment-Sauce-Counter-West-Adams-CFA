@@ -13,6 +13,7 @@
  * `demo` flag it uses to put a warning banner on screen.
  */
 
+import { storeToday } from './dates';
 import { ITEM_IDS } from './items';
 
 export type Counts = Record<string, number>;
@@ -24,7 +25,17 @@ export type Batch = {
   deltas: Counts;
 };
 
-export type DayCounts = { date: string; counts: Counts; sheetUrl?: string };
+export type DayCounts = {
+  date: string;
+  counts: Counts;
+  sheetUrl?: string;
+  /**
+   * Ids of the seasonal items switched on. Missing from a reply to a batch,
+   * and from every reply if the Sheet still has a Code.gs from before
+   * seasonal items existed.
+   */
+  seasonal?: string[];
+};
 
 /**
  * Something went wrong. `retry` is true when it is worth sending the same
@@ -39,6 +50,8 @@ export type Backend = {
   demo: boolean;
   load(date: string): Promise<DayCounts | Failure>;
   send(batch: Batch): Promise<DayCounts | Failure>;
+  /** Show or hide a seasonal item on every device. */
+  setSeasonal(id: string, on: boolean): Promise<DayCounts | Failure>;
 };
 
 export const isFailure = (value: DayCounts | Failure): value is Failure => 'failed' in value;
@@ -65,6 +78,7 @@ type Reply = {
   date: string;
   counts: Counts;
   sheetUrl?: string;
+  seasonal?: string[];
 };
 
 /**
@@ -105,7 +119,21 @@ async function ask(init?: RequestInit, query = ''): Promise<DayCounts | Failure>
   }
 
   if (!reply.ok) return failure(reply.error ?? 'The Google Sheet refused that.', false);
-  return { date: reply.date, counts: reply.counts, sheetUrl: reply.sheetUrl };
+  return {
+    date: reply.date,
+    counts: reply.counts,
+    sheetUrl: reply.sheetUrl,
+    seasonal: reply.seasonal,
+  };
+}
+
+function post(body: unknown): Promise<DayCounts | Failure> {
+  return ask({
+    method: 'POST',
+    // text/plain, not application/json: see doPost in apps-script/Code.gs.
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(body),
+  });
 }
 
 const sheetBackend: Backend = {
@@ -117,18 +145,26 @@ const sheetBackend: Backend = {
   },
 
   send(batch) {
-    return ask({
-      method: 'POST',
-      // text/plain, not application/json: see doPost in apps-script/Code.gs.
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(batch),
-    });
+    return post(batch);
+  },
+
+  setSeasonal(id, on) {
+    return post({ seasonal: { [id]: on } });
   },
 };
 
 /* --- The stand-in --------------------------------------------------------- */
 
 const DEMO_KEY = 'cfa-counter:demo-counts';
+const DEMO_SEASONAL_KEY = 'cfa-counter:demo-seasonal';
+
+function readDemoSeasonal(): string[] {
+  try {
+    return JSON.parse(localStorage.getItem(DEMO_SEASONAL_KEY) ?? '[]') as string[];
+  } catch {
+    return [];
+  }
+}
 
 function readDemo(): Record<string, Counts> {
   try {
@@ -150,7 +186,19 @@ const demoBackend: Backend = {
   demo: true,
 
   async load(date) {
-    return { date, counts: dayOf(readDemo(), date) };
+    return { date, counts: dayOf(readDemo(), date), seasonal: readDemoSeasonal() };
+  },
+
+  async setSeasonal(id, on) {
+    const seasonal = readDemoSeasonal().filter((other) => other !== id);
+    if (on) seasonal.push(id);
+    try {
+      localStorage.setItem(DEMO_SEASONAL_KEY, JSON.stringify(seasonal));
+    } catch {
+      // As below: demo mode only.
+    }
+    const date = storeToday();
+    return { date, counts: dayOf(readDemo(), date), seasonal };
   },
 
   async send(batch) {

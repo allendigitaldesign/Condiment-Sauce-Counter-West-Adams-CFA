@@ -27,9 +27,9 @@
  */
 
 import { useSyncExternalStore } from 'react';
-import { backend, isFailure, type Batch, type Counts, type DayCounts } from './backend';
+import { backend, isFailure, type Batch, type Counts, type DayCounts, type SeasonalChange } from './backend';
 import { storeToday } from './dates';
-import { ALL_ITEMS } from './items';
+import { ITEM_IDS, type Item } from './items';
 
 const QUEUE_KEY = 'cfa-counter:queue';
 const LAST_KEY = 'cfa-counter:last';
@@ -62,10 +62,21 @@ export type CounterState = {
    * either it hasn't answered yet, or its script predates seasonal items.
    */
   seasonal: string[] | null;
+  /**
+   * Seasonal items added in the app, on or off, or null as for `seasonal`
+   * (or if the script predates adding them).
+   */
+  ownItems: Item[] | null;
 };
 
 type Queue = { pending: Record<string, Counts>; inFlight: Batch | null };
-type Last = { date: string; counts: Counts; sheetUrl?: string; seasonal?: string[] };
+type Last = {
+  date: string;
+  counts: Counts;
+  sheetUrl?: string;
+  seasonal?: string[];
+  seasonalItems?: Item[];
+};
 
 /* --- Saved on the device -------------------------------------------------- */
 
@@ -108,7 +119,10 @@ function build(): CounterState {
   const flying = queue.inFlight?.date === today ? queue.inFlight.deltas : {};
   const pending = queue.pending[today] ?? {};
   const counts: Counts = {};
-  for (const { id } of ALL_ITEMS) {
+  // The list in items.ts, and anything else there are counts for: items added
+  // in the app, including one removed since, still belong in the day's total.
+  const ids = new Set([...ITEM_IDS, ...[base, flying, pending].flatMap((c) => Object.keys(c ?? {}))]);
+  for (const id of ids) {
     counts[id] = Math.max(0, (base?.[id] ?? 0) + (flying[id] ?? 0) + (pending[id] ?? 0));
   }
 
@@ -122,6 +136,7 @@ function build(): CounterState {
     sheetUrl: last?.sheetUrl ?? null,
     // Not tied to the day: an item that is on stays on overnight.
     seasonal: last?.seasonal ?? null,
+    ownItems: last?.seasonalItems ?? null,
   };
 }
 
@@ -246,12 +261,13 @@ function splitBatch(deltas: Counts): { now: Counts; later: Counts | null } {
   return { now, later: Object.keys(later).length ? later : null };
 }
 
-function remember({ date, counts, sheetUrl, seasonal }: DayCounts): void {
+function remember({ date, counts, sheetUrl, seasonal, seasonalItems }: DayCounts): void {
   last = {
     date,
     counts,
     sheetUrl: sheetUrl ?? last?.sheetUrl,
     seasonal: seasonal ?? last?.seasonal,
+    seasonalItems: seasonalItems ?? last?.seasonalItems,
   };
   write(LAST_KEY, last);
 }
@@ -259,20 +275,23 @@ function remember({ date, counts, sheetUrl, seasonal }: DayCounts): void {
 /* --- Seasonal items ------------------------------------------------------- */
 
 /**
- * Show or hide a seasonal item on every device. Unlike a tap, this isn't saved
+ * Switch, add or remove a seasonal item on every device. Unlike a tap, this isn't saved
  * up for later: nothing changes until the Sheet has agreed. Resolves to null
  * when it worked, or to what went wrong.
  *
  * Only the seasonal part of the answer is used. Its counts might or might not
  * include a batch that is in flight, which the next poll sorts out.
  */
-export async function setSeasonal(id: string, on: boolean): Promise<string | null> {
+export async function changeSeasonal(change: SeasonalChange): Promise<string | null> {
   epoch++;
-  const result = await backend.setSeasonal(id, on);
+  const result = await backend.changeSeasonal(change);
   epoch++;
-  if (isFailure(result)) return result.message;
+  if (isFailure(result)) {
+    // A refusal explains itself, and trying again wouldn't change it.
+    return result.retry ? `That didn't save. ${result.message} Try again in a moment.` : result.message;
+  }
   if (last) {
-    last = { ...last, seasonal: result.seasonal };
+    last = { ...last, seasonal: result.seasonal, seasonalItems: result.seasonalItems };
     write(LAST_KEY, last);
   }
   changed();

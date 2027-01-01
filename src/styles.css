@@ -512,10 +512,22 @@ button {
   }
 }
 
-/* --- Seasonal switches (the header's Seasonal button) -------------------- */
+/* --- Seasonal items (the header's Seasonal button) ----------------------- */
 
-.seasonal-help,
-.seasonal-note {
+/* Against the top, so the iPad's keyboard doesn't cover the name being typed. */
+.pad-backdrop.is-top {
+  place-items: start center;
+  padding-top: calc(24px + env(safe-area-inset-top));
+}
+
+.seasonal-panel {
+  width: min(420px, 100%);
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
+}
+
+.seasonal-help {
+  display: block;
   margin: 2px 0 12px;
   font-size: 14px;
   line-height: 1.45;
@@ -525,32 +537,93 @@ button {
   margin: 12px 0 0;
   padding: 10px 12px;
   border-radius: 10px;
+  font-size: 14px;
+  line-height: 1.45;
   background: #fff4e0;
   color: #8a5208;
 }
 
 .seasonal-row {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 64px;
-  padding: 10px 14px;
+  align-items: stretch;
   background: var(--cream);
   border: 1px solid var(--border);
   border-radius: 12px;
-  color: var(--red-muted);
-  text-align: left;
-  -webkit-tap-highlight-color: transparent;
 }
 
 .seasonal-row + .seasonal-row {
   margin-top: 8px;
 }
 
-.seasonal-row:disabled {
+.seasonal-switch {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 58px;
+  padding: 8px 12px;
+  background: none;
+  border: none;
+  color: var(--red-muted);
+  text-align: left;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.seasonal-remove {
+  flex: 0 0 auto;
+  padding: 0 12px;
+  background: none;
+  border: none;
+  border-left: 1px solid var(--border);
+  color: var(--red-light);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.seasonal-switch:disabled,
+.seasonal-remove:disabled {
   opacity: 0.6;
   cursor: default;
+}
+
+.seasonal-add {
+  margin-top: 12px;
+}
+
+.seasonal-input {
+  width: 100%;
+  min-height: 56px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--cream);
+  color: var(--red);
+  font: inherit;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.seasonal-input:focus {
+  outline: 2px solid var(--red);
+  outline-offset: 1px;
+}
+
+.seasonal-input::placeholder {
+  color: var(--red-light);
+  opacity: 0.6;
+}
+
+.seasonal-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+/* A typed-in name can hold a longer word than any on the list. Here breaking
+   it beats running under the picture. */
+.section-seasonal .tile-name {
+  overflow-wrap: anywhere;
 }
 
 .seasonal-row .tile-icon {
@@ -561,7 +634,9 @@ button {
 
 .seasonal-name {
   flex: 1 1 auto;
-  font-size: 17px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 16px;
   font-weight: 700;
 }
 
@@ -859,6 +934,19 @@ button {
 
   .tile-count {
     font-size: 28px;
+  }
+
+  /* More than four seasonal items take a second row, which only fits without
+     the footer and with long names cut to two lines. */
+  .columns.has-more-seasonal + .footer {
+    display: none;
+  }
+
+  .has-more-seasonal .section-seasonal .tile-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
   }
 }
 

@@ -275,3 +275,11 @@ export const ICONS: Record<string, string> = {
     <ellipse cx="30.5" cy="13" rx="2" ry="4" fill="#fff" opacity=".35"/>
     <path d="M30.5 23.6 29.5 55A2.5 2.5 0 0 0 34.5 55L33.5 23.6Z" fill="${BLACK}"/>`),
 };
+
+/**
+ * Seasonal items added in the app have no drawing of their own, so they all
+ * get the same plain cup, in a colour none of the real sauces use.
+ */
+const OWN_ITEM_ICON = sauceCup({ lid: '#F7F0E4', ink: '#8A7F74', tab: '#8A7F74', sauce: '#2F9C95' });
+
+export const iconFor = (id: string): string => ICONS[id] ?? OWN_ITEM_ICON;

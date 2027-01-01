@@ -5,10 +5,13 @@
 var TIME_ZONE = 'America/Los_Angeles';
 var COUNTS_SHEET = 'Daily Counts';
 var LOG_SHEET = 'Tap Log';
+var MAX_SEASONAL_ON = 8; // as many as fit on an iPad mini without scrolling
+var MAX_OWN_ITEMS = 60; // names typed into the app, removed ones included
 var KEEP_LOG_MONTHS = 2; // older Tap Log rows are deleted; Daily Counts is kept forever
 
 /**
- * Everything the store counts. This list is written TWICE: here, and in
+ * Everything the store counts, apart from seasonal items added in the app
+ * (see loadOwnItems). This list is written TWICE: here, and in
  * `src/items.ts` in the app. The ids must match exactly. If one changes,
  * change both, then run `npm test`, which compares them.
  *
@@ -150,6 +153,7 @@ function describeDay(day) {
     today: today(),
     counts: readDay(day),
     seasonal: readSeasonal(),
+    seasonalItems: listOwnItems(),
     sheetUrl: SpreadsheetApp.getActiveSpreadsheet().getUrl(),
   };
 }
@@ -161,6 +165,9 @@ function describeDay(day) {
  * POST { seasonal: { itemId: true | false } } → today, after switching a
  * seasonal item on or off for every device.
  *
+ * POST { addSeasonal: 'Peach Sauce' } or { removeSeasonal: itemId } → today,
+ * after adding a new seasonal item or taking one off the list.
+ *
  * Sent as text/plain rather than JSON on purpose: a JSON content type makes
  * the browser ask permission first (a CORS "preflight"), and Apps Script has
  * no way to answer that, so the request would never be sent at all.
@@ -168,14 +175,18 @@ function describeDay(day) {
 function doPost(e) {
   return respond(function () {
     var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
-    return body.seasonal ? switchSeasonal(body.seasonal) : applyBatch(body);
-  });
+    if (body.seasonal) return switchSeasonal(body.seasonal);
+    if (body.addSeasonal) return addSeasonal(body.addSeasonal);
+    if (body.removeSeasonal) return removeSeasonal(body.removeSeasonal);
+    return applyBatch(body);
+  }, true);
 }
 
-function respond(work) {
+function respond(work, isChange) {
   var out;
   try {
     checkWholeFilePasted_();
+    loadOwnItems(isChange);
     out = work();
     out.ok = true;
   } catch (err) {
@@ -341,20 +352,34 @@ function readSeasonal() {
     cache.put('seasonal', saved, 20);
   }
   return JSON.parse(saved).filter(function (id) {
-    return ITEMS[id] && ITEMS[id].seasonal;
+    return ITEMS[id] && ITEMS[id].seasonal && !ITEMS[id].removed;
   });
 }
 
 function switchSeasonal(changes) {
+  return changeSeasonal(function (on) {
+    return ITEM_IDS.filter(function (id) {
+      if (!ITEMS[id].seasonal || ITEMS[id].removed) return false;
+      return typeof changes[id] === 'boolean' ? changes[id] : on.indexOf(id) !== -1;
+    });
+  });
+}
+
+/** Works out a new list of what is switched on, and saves it, inside the lock. */
+function changeSeasonal(work) {
   var lock = LockService.getScriptLock();
   lock.waitLock(25000);
   try {
+    // Again, now that nobody else can be halfway through changing them.
+    loadOwnItems(true);
     var store = PropertiesService.getScriptProperties();
     var on = JSON.parse(store.getProperty('seasonal') || '[]');
-    var next = ITEM_IDS.filter(function (id) {
-      if (!ITEMS[id].seasonal) return false;
-      return typeof changes[id] === 'boolean' ? changes[id] : on.indexOf(id) !== -1;
-    });
+    var next = work(on);
+    if (next.length > MAX_SEASONAL_ON && next.length > on.length) {
+      throw new Error(
+        'Only ' + MAX_SEASONAL_ON + ' seasonal items fit on the counter at once. Switch one off first.',
+      );
+    }
     var saved = JSON.stringify(next);
     store.setProperty('seasonal', saved);
     CacheService.getScriptCache().put('seasonal', saved, 20);
@@ -362,6 +387,127 @@ function switchSeasonal(changes) {
     lock.releaseLock();
   }
   return describeDay(today());
+}
+
+/* --- Seasonal items added in the app -------------------------------------- */
+
+/**
+ * Besides the items in CATEGORIES, seasonal items can be added by typing a
+ * name into the app. Those are kept in the script's properties, as
+ * [{ id, label, removed }], and join ITEMS at the start of every request, so
+ * from there on they are counted, totalled and logged like any other.
+ *
+ * Removing one only marks it `removed`. It has to stay known, or the counts
+ * already in its column would drop out of that day's Total. Adding the same
+ * name again brings it back, column and all.
+ */
+function loadOwnItems(fresh) {
+  var cache = CacheService.getScriptCache();
+  // A change never trusts the cache: a tap on an item added seconds ago
+  // would look like an unknown item and be dropped.
+  var saved = fresh ? null : cache.get('own-items');
+  if (!saved) {
+    saved = PropertiesService.getScriptProperties().getProperty('own-items') || '[]';
+    cache.put('own-items', saved, 20);
+  }
+  var own = JSON.parse(saved);
+  own.forEach(registerOwnItem);
+  return own;
+}
+
+function registerOwnItem(item) {
+  ITEMS[item.id] = {
+    label: item.label,
+    category: 'Seasonal',
+    seasonal: true,
+    own: true,
+    removed: !!item.removed,
+  };
+  if (ITEM_IDS.indexOf(item.id) === -1) ITEM_IDS.push(item.id);
+}
+
+function saveOwnItems(own) {
+  var saved = JSON.stringify(own);
+  PropertiesService.getScriptProperties().setProperty('own-items', saved);
+  CacheService.getScriptCache().put('own-items', saved, 20);
+  own.forEach(registerOwnItem);
+}
+
+/** The ones the app lists: added there, and not removed since. */
+function listOwnItems() {
+  return ITEM_IDS.filter(function (id) {
+    return ITEMS[id].own && !ITEMS[id].removed;
+  }).map(function (id) {
+    return { id: id, label: ITEMS[id].label };
+  });
+}
+
+/** Adds an item and switches it on. Sent twice, it is still added once. */
+function addSeasonal(name) {
+  var label = cleanLabel(name);
+  var id = ownItemId(label);
+
+  return changeSeasonal(function (on) {
+    if (on.indexOf(id) !== -1) return on;
+    if (on.length >= MAX_SEASONAL_ON) return on.concat(id); // refused by changeSeasonal
+
+    var own = loadOwnItems(true);
+    var known = own.filter(function (item) {
+      return item.id === id;
+    })[0];
+    if (known) {
+      delete known.removed;
+    } else {
+      if (own.length >= MAX_OWN_ITEMS) {
+        throw new Error('The list is full: ' + MAX_OWN_ITEMS + ' new items is the most it can hold.');
+      }
+      own.push({ id: id, label: label });
+    }
+    saveOwnItems(own);
+    // Its column now, while nobody else can be adding one, rather than when
+    // two iPads first ask about it at the same moment.
+    columnMap(ensureCountsSheet(SpreadsheetApp.getActiveSpreadsheet()));
+    return on.concat(id);
+  });
+}
+
+function removeSeasonal(id) {
+  return changeSeasonal(function (on) {
+    var own = loadOwnItems(true);
+    own.forEach(function (item) {
+      if (item.id === id) item.removed = true;
+    });
+    saveOwnItems(own);
+    return on.filter(function (other) {
+      return !ITEMS[other] || !ITEMS[other].removed;
+    });
+  });
+}
+
+/**
+ * A typed-in name becomes a heading in the Sheet, so it has to start with a
+ * letter or number: one starting with "=" would be a formula.
+ */
+function cleanLabel(name) {
+  var label = String(name).replace(/\s+/g, ' ').trim();
+  if (!label) throw new Error('Type a name first.');
+  if (label.length > 24) throw new Error('That name is too long. 24 letters is the most that fits.');
+  if (!/^[\p{L}\p{N}][\p{L}\p{M}\p{N} &'’.,()%+!/-]*$/u.test(label) || !/[a-z]/i.test(label)) {
+    throw new Error('Use letters and numbers for the name.');
+  }
+
+  var wanted = label.toLowerCase();
+  var taken = ['date', 'total'].indexOf(wanted) !== -1;
+  ITEM_IDS.forEach(function (id) {
+    if (!ITEMS[id].own && ITEMS[id].label.toLowerCase() === wanted) taken = true;
+  });
+  if (taken) throw new Error('"' + label + '" is already used in the Sheet. Pick another name.');
+  return label;
+}
+
+/** "Peach Sauce" → "own-peach-sauce", so the same name is always the same item. */
+function ownItemId(label) {
+  return 'own-' + label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 }
 
 /* --- Days ----------------------------------------------------------------- */
@@ -436,7 +582,7 @@ function styleHeader(sheet, width) {
 function columnMap(sheet) {
   var width = sheet.getLastColumn();
   var header = sheet.getRange(1, 1, 1, width).getValues()[0];
-  var map = {};
+  var map = Object.create(null);
   header.forEach(function (label, i) {
     if (label !== '' && map[label] === undefined) map[label] = i + 1;
   });
@@ -447,7 +593,9 @@ function columnMap(sheet) {
   wanted.forEach(function (label) {
     if (map[label] !== undefined) return;
     width += 1;
-    sheet.getRange(1, width).setValue(label);
+    if (width > sheet.getMaxColumns()) sheet.insertColumnAfter(sheet.getMaxColumns());
+    // Text, so a name like "May 1" isn't turned into a date and lost.
+    sheet.getRange(1, width).setNumberFormat('@').setValue(label);
     map[label] = width;
   });
 
